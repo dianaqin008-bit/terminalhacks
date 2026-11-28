@@ -115,7 +115,7 @@ export async function createApp({ dataDir = resolve(process.env.EVERWHERE_DATA |
       identity = store.newBrowser();
       const secure = req.protocol === 'https' || req.headers['x-forwarded-proto'] === 'https';
       reply.header('Set-Cookie', 'ew_session=' + identity.token + '; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000' + (secure ? '; Secure' : ''));
-      store.create(identity.actor, 'The Dolomites', true);
+      store.create(identity.actor, 'Mont Tremblant', true);
     }
     return { ok: true, data: store.list(identity.actor) };
   });
@@ -441,6 +441,7 @@ export async function createApp({ dataDir = resolve(process.env.EVERWHERE_DATA |
   if (serveWeb && existsSync(buildDir)) {
     await app.register(staticFiles, { root: buildDir, wildcard: false, serve: false });
     app.get('/assets/*', (req, reply) => reply.sendFile('assets/' + req.params['*']));
+    app.get('/media/*', (req, reply) => reply.sendFile(req.params['*'], join(buildDir, 'media')));
     app.get('/environment/*', (req, reply) => reply.sendFile('environment/' + req.params['*']));
     app.get('/', (req, reply) => reply.sendFile('index.html', landingDir));
     app.get('/landing/*', (req, reply) => reply.sendFile(req.params['*'], landingDir));
