@@ -82,3 +82,7 @@ python3 -m venv .venv
 `npm test` starts the real API with temporary SQLite data, exercises the MCP process, compiles a film with FFmpeg, and checks SPZ file authorization. See [the release evidence](docs/release-evidence.csv) for measured results and open gates. The handoff's reference tests were run separately from its original ZIP.
 
 Hardware microphone input, real-device graphics performance, and V3 shared universes need separate verification. Generated scenes require the local vision runtime and a live Higgsfield connection.
+
+## Google sign-in
+
+Set `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET` in the server environment for a Google OAuth web application. Register the exact callback `http://localhost:4174/v1/auth/google/callback` for this preview. For a different origin, set `GOOGLE_REDIRECT_URI` to its registered callback and restart the server. Existing password accounts continue to use their password.

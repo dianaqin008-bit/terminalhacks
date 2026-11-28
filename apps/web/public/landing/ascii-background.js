@@ -36,13 +36,13 @@
   const sources = ['photos/lake.webp', 'photos/ocean.webp', 'photos/stars.webp', 'photos/desert.webp'];
   const glyphs = ' .,:;-~+=!iltfrxvuznXYTLCJ0OZQwm#MW&8%B@$';
   const trail = [];
-  const trailLifetime = 620;
-  const scatterDuration = 1080;
+  const trailLifetime = 920;
   let trailFrame = 0;
   let width = background.clientWidth;
   let height = background.clientHeight;
   let scale = Math.min(window.devicePixelRatio, 2);
   let photo;
+  let sceneColors;
   let glyphWidth;
   let glyphHeight;
   let exitFrame = 0;
@@ -50,7 +50,6 @@
   let destination;
   let scatterCanvas;
   let scatterGL;
-  let startGlyphScatter;
   let workspaceEntered = false;
 
   function sizeCanvas(canvas, context) {
@@ -105,6 +104,7 @@
 
     // Mask the enlarged color grid with the text, so each cell keeps its own color.
     sampler.putImageData(colors, 0, 0);
+    sceneColors = colors;
     context.save();
     context.globalCompositeOperation = 'source-in';
     context.imageSmoothingEnabled = false;
@@ -118,12 +118,12 @@
     while (trail.length && time - trail[0].time >= trailLifetime) trail.shift();
     if (!trail.length) return;
 
-    for (const { x, y, time: started } of trail) {
+    for (const { x, y, tint, time: started } of trail) {
       const life = Math.max(0, 1 - (time - started) / trailLifetime);
-      const radius = 26 + 57 * life;
+      const radius = 36 + 98 * life;
       const glow = trailContext.createRadialGradient(x, y, 0, x, y, radius);
       glow.addColorStop(0, `rgb(185 252 255 / ${life * 0.95})`);
-      glow.addColorStop(0.45, `rgb(112 166 255 / ${life * 0.52})`);
+      glow.addColorStop(0.54, `rgb(${tint} / ${life * 0.78})`);
       glow.addColorStop(1, 'rgb(121 168 255 / 0)');
       trailContext.fillStyle = glow;
       trailContext.fillRect(x - radius, y - radius, radius * 2, radius * 2);
@@ -136,12 +136,27 @@
 
     const tip = trail.at(-1);
     const remaining = Math.max(0, 1 - (time - tip.time) / trailLifetime);
-    const halo = trailContext.createRadialGradient(tip.x, tip.y, 0, tip.x, tip.y, 100);
-    halo.addColorStop(0, `rgb(56 138 255 / ${remaining * 0.24})`);
+    // A continuous, tapered highlight unites the lit glyphs as the pointer glides.
+    trailContext.globalCompositeOperation = 'source-atop';
+    trailContext.lineCap = 'round';
+    for (let i = 1; i < trail.length; i++) {
+      const a = trail[i - 1], b = trail[i];
+      const distance = Math.hypot(b.x - a.x, b.y - a.y);
+      if (distance > 160 || b.time - a.time > 140) continue;
+      const life = Math.max(0, 1 - (time - b.time) / trailLifetime);
+      trailContext.beginPath();
+      trailContext.moveTo(a.x, a.y);
+      trailContext.lineTo(b.x, b.y);
+      trailContext.lineWidth = 3 + life * 14;
+      trailContext.strokeStyle = `rgb(228 252 248 / ${life * .64})`;
+      trailContext.stroke();
+    }
+    const halo = trailContext.createRadialGradient(tip.x, tip.y, 0, tip.x, tip.y, 154);
+    halo.addColorStop(0, `rgb(${tip.tint} / ${remaining * 0.44})`);
     halo.addColorStop(1, 'rgb(56 138 255 / 0)');
     trailContext.globalCompositeOperation = 'destination-over';
     trailContext.fillStyle = halo;
-    trailContext.fillRect(tip.x - 100, tip.y - 100, 200, 200);
+    trailContext.fillRect(tip.x - 154, tip.y - 154, 308, 308);
     trailContext.restore();
     trailFrame = requestAnimationFrame(drawTrail);
   }
@@ -158,12 +173,18 @@
   document.addEventListener('visibilitychange', clearTrail);
   window.addEventListener('blur', clearTrail);
   function pointerTrail({ clientX, clientY, pointerType }) {
-    if (!trailContext || document.documentElement.dataset.leaving || pointerType === 'touch' || !photo || reducedMotion.matches || document.hidden) return;
+    if (!trailContext || document.documentElement.dataset.leaving || pointerType === 'touch' || !sceneColors || reducedMotion.matches || document.hidden) return;
 
     const last = trail.at(-1);
     if (last && Math.hypot(clientX - last.x, clientY - last.y) < 8) return;
-    trail.push({ x: clientX, y: clientY, time: performance.now() });
-    if (trail.length > 16) trail.shift();
+    // Blend the photograph's colour with opal light so the wake reads on dark cells.
+    const col = Math.max(0, Math.min(sceneColors.width - 1, Math.floor(clientX / glyphWidth)));
+    const row = Math.max(0, Math.min(sceneColors.height - 1, Math.floor(clientY / glyphHeight)));
+    const offset = (row * sceneColors.width + col) * 4;
+    const tint = [137, 208, 232].map((base, channel) =>
+      Math.round(base * .52 + sceneColors.data[offset + channel] * .48)).join(' ');
+    trail.push({ x: clientX, y: clientY, tint, time: performance.now() });
+    if (trail.length > 22) trail.shift();
     if (!trailFrame) trailFrame = requestAnimationFrame(drawTrail);
   }
   window.addEventListener('pointermove', pointerTrail, { passive: true });
@@ -183,7 +204,7 @@
   backgroundObserver.observe(background);
 
   // Each instance carries one original cell from the painted, full-resolution canvas.
-  function glyphScatter(gl) {
+  function glyphScatter(canvas, gl, originX, originY) {
     function shader(type, source) {
       const result = gl.createShader(type);
       gl.shaderSource(result, source);
@@ -205,17 +226,13 @@
         vec2 ray = center - origin;
         float spread = length(viewport);
         float seed = fract(sin(dot(grid, vec2(12.9898, 78.233))) * 43758.5453);
-        float delay = .18 * length(ray) / spread + .02 * seed;
+        float delay = .20 * length(ray) / spread + .045 * seed;
         float t = clamp((progress - delay) / (1.0 - delay), 0.0, 1.0);
-        float motion = smoothstep(0.0, 1.0, t);
-        float angle = (length(ray) < .01 ? seed * 6.283 : atan(ray.y, ray.x)) + (seed - .5) * .38;
-        vec2 direction = vec2(cos(angle), sin(angle));
-        vec2 toEdge = mix(center, viewport - center, step(vec2(0), direction));
-        vec2 crossing = toEdge / max(abs(direction), vec2(.0001));
-        float travel = min(crossing.x, crossing.y) + length(cell) + spread * (.12 + .14 * seed);
-        float spin = (seed - .5) * 1.15 * motion;
+        float angle = (length(ray) < .01 ? seed * 6.283 : atan(ray.y, ray.x)) + (seed - .5) * .60;
+        float travel = spread * (1.08 + .35 * seed) * t * t * (2.0 - t);
+        float spin = (seed - .5) * 1.8 * t;
         vec2 offset = (corner - .5) * extent;
-        vec2 pos = center + direction * travel * motion
+        vec2 pos = center + vec2(cos(angle), sin(angle)) * travel
           + mat2(cos(spin), sin(spin), -sin(spin), cos(spin)) * offset;
         uv = (start + corner * extent) / viewport;
         gl_Position = vec4(pos / viewport * vec2(2.0, -2.0) + vec2(-1.0, 1.0), 0.0, 1.0);
@@ -240,38 +257,24 @@
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
     gl.pixelStorei(gl.UNPACK_PREMULTIPLY_ALPHA_WEBGL, true);
+    gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, photoCanvas);
     gl.enable(gl.BLEND);
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    gl.viewport(0, 0, canvas.width, canvas.height);
+    const columns = Math.ceil(width / glyphWidth);
+    const count = columns * Math.ceil(height / glyphHeight);
+    gl.uniform1i(gl.getUniformLocation(program, 'columns'), columns);
+    gl.uniform2f(gl.getUniformLocation(program, 'viewport'), width, height);
+    gl.uniform2f(gl.getUniformLocation(program, 'cell'), glyphWidth, glyphHeight);
+    gl.uniform2f(gl.getUniformLocation(program, 'origin'), originX, originY);
     const progress = gl.getUniformLocation(program, 'progress');
-    return (originX, originY) => {
-      gl.canvas.width = photoCanvas.width;
-      gl.canvas.height = photoCanvas.height;
-      gl.viewport(0, 0, gl.canvas.width, gl.canvas.height);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, gl.RGBA, gl.UNSIGNED_BYTE, photoCanvas);
-      const columns = Math.ceil(width / glyphWidth);
-      const count = columns * Math.ceil(height / glyphHeight);
-      gl.uniform1i(gl.getUniformLocation(program, 'columns'), columns);
-      gl.uniform2f(gl.getUniformLocation(program, 'viewport'), width, height);
-      gl.uniform2f(gl.getUniformLocation(program, 'cell'), glyphWidth, glyphHeight);
-      gl.uniform2f(gl.getUniformLocation(program, 'origin'), originX, originY);
-      return t => {
-        gl.clear(gl.COLOR_BUFFER_BIT);
-        gl.uniform1f(progress, t);
-        gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
-      };
+    return t => {
+      gl.clear(gl.COLOR_BUFFER_BIT);
+      gl.uniform1f(progress, t);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, count);
     };
   }
 
-  // Prepare the shader before activation. Only the final artwork upload depends on the click.
-  function prepareScatter() {
-    if (workspaceEntered || scatterCanvas || reducedMotion.matches || document.hidden) return;
-    scatterCanvas = makeSurface(1, 1);
-    scatterGL = scatterCanvas.getContext('webgl2', { antialias: false, depth: false, stencil: false });
-    if (scatterGL) startGlyphScatter = glyphScatter(scatterGL);
-  }
-  tryLink.addEventListener('pointerenter', prepareScatter);
-  tryLink.addEventListener('focus', prepareScatter);
-  if (window.requestIdleCallback) window.requestIdleCallback(prepareScatter, { timeout: 1800 });
   // With 2D rendering, group adjacent glyphs to bound the draw calls on large displays.
   function canvasScatter(canvas, originX, originY) {
     const ctx = canvas.getContext('2d');
@@ -285,14 +288,10 @@
         const w = Math.min(width - x, stepX), h = Math.min(height - y, stepY);
         const dx = x + w / 2 - originX, dy = y + h / 2 - originY;
         const seed = Math.random();
-        const angle = (dx || dy ? Math.atan2(dy, dx) : seed * Math.PI * 2) + (seed - .5) * .38;
-        const vx = Math.cos(angle), vy = Math.sin(angle);
-        const cx = x + w / 2, cy = y + h / 2;
-        const edgeX = (vx >= 0 ? width - cx : cx) / Math.max(.0001, Math.abs(vx));
-        const edgeY = (vy >= 0 ? height - cy : cy) / Math.max(.0001, Math.abs(vy));
-        const travel = Math.min(edgeX, edgeY) + Math.hypot(w, h) + spread * (.12 + .14 * seed);
-        fragments.push({ x, y, w, h, dx: vx * travel, dy: vy * travel,
-          delay: .18 * Math.hypot(dx, dy) / spread + .02 * seed });
+        const angle = Math.atan2(dy, dx) + (seed - .5) * .60;
+        const travel = spread * (1.08 + .35 * seed);
+        fragments.push({ x, y, w, h, dx: Math.cos(angle) * travel, dy: Math.sin(angle) * travel,
+          delay: .20 * Math.hypot(dx, dy) / spread + .045 * seed });
       }
     }
     ctx.setTransform(scale, 0, 0, scale, 0, 0);
@@ -300,18 +299,18 @@
       ctx.clearRect(0, 0, width, height);
       for (const p of fragments) {
         const t = Math.max(0, (progress - p.delay) / (1 - p.delay));
-        const motion = t * t * (3 - 2 * t);
+        const motion = t * t * (2.0 - t);
         ctx.drawImage(photoCanvas, p.x * scale, p.y * scale, p.w * scale, p.h * scale,
           p.x + p.dx * motion, p.y + p.dy * motion, p.w, p.h);
       }
     };
   }
 
-  function makeSurface(pixelWidth = photoCanvas.width, pixelHeight = photoCanvas.height) {
+  function makeSurface() {
     const surface = document.createElement('canvas');
     surface.className = 'ascii-scatter';
-    surface.width = pixelWidth;
-    surface.height = pixelHeight;
+    surface.width = photoCanvas.width;
+    surface.height = photoCanvas.height;
     return surface;
   }
 
@@ -331,10 +330,10 @@
       backgroundObserver.disconnect();
       scatterGL?.getExtension('WEBGL_lose_context')?.loseContext();
       scatterGL = null;
-      startGlyphScatter = null;
       scatterCanvas?.remove();
       scatterCanvas = null;
       photo = null;
+      sceneColors = null;
       for (const surface of [photoCanvas, trailCanvas, sampler?.canvas]) {
         if (surface) surface.width = surface.height = 0;
       }
@@ -343,38 +342,39 @@
 
   tryLink.addEventListener('click', event => {
     const link = event.currentTarget;
-    if (workspaceEntered || link.origin !== location.origin || link.pathname !== '/app' || link.search !== '?tour=0' ||
+    if (workspaceEntered || link.origin !== location.origin || link.pathname !== '/app' || link.search !== '?tour=1' ||
       link.target && link.target !== '_self' || event.defaultPrevented || event.button !== 0 ||
       event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
     event.preventDefault();
     if (document.documentElement.dataset.leaving) return;
     destination = link.href;
     document.documentElement.dataset.leaving = 'true';
-    if (!photo || reducedMotion.matches) return navigate();
-    exitTimer = setTimeout(navigate, scatterDuration + 250);
+    if (!photo || !glyphWidth || reducedMotion.matches) return navigate();
+    const vanishDuration = 1100;
+    exitTimer = setTimeout(navigate, vanishDuration + 250);
     const bounds = link.getBoundingClientRect();
     const x = event.detail ? event.clientX : bounds.left + bounds.width / 2;
     const y = event.detail ? event.clientY : bounds.top + bounds.height / 2;
     clearTrail();
-    prepareScatter();
-    let draw = scatterGL && !scatterGL.isContextLost() && startGlyphScatter?.(x, y);
+    scatterCanvas = makeSurface();
+    scatterGL = scatterCanvas.getContext('webgl2', { antialias: false, depth: false, stencil: false });
+    let draw = scatterGL && glyphScatter(scatterCanvas, scatterGL, x, y);
     if (!draw) {
       if (scatterGL) {
         scatterGL.getExtension('WEBGL_lose_context')?.loseContext();
         scatterGL = null;
+        scatterCanvas = makeSurface();
       }
-      scatterCanvas = makeSurface();
       draw = canvasScatter(scatterCanvas, x, y);
     }
     if (!draw) return navigate();
     background.append(scatterCanvas);
     draw(0);
     clearTimeout(exitTimer);
-    exitTimer = setTimeout(navigate, scatterDuration + 250);
-    let started;
+    exitTimer = setTimeout(navigate, vanishDuration + 250);
+    const started = performance.now();
     function tick(now) {
-      started ??= now;
-      const progress = Math.min(1, (now - started) / scatterDuration);
+      const progress = Math.min(1, (now - started) / vanishDuration);
       draw(progress);
       if (progress < 1) exitFrame = requestAnimationFrame(tick);
       else navigate();
@@ -390,13 +390,12 @@
     if (!event.persisted || workspaceEntered) return;
     scatterGL?.getExtension('WEBGL_lose_context')?.loseContext();
     scatterGL = null;
-    startGlyphScatter = null;
     scatterCanvas?.remove();
     scatterCanvas = null;
     destination = null;
     delete document.documentElement.dataset.leaving;
-    paint();
   });
+
   // Choose one landscape per load, with fallbacks if a photo cannot be decoded.
   for (let i = sources.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));

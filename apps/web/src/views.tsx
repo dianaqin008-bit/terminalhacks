@@ -393,6 +393,6 @@ export function Remember({ state, event, actions }: { state: Snapshot; event?: M
         <div className="prompt-sources">{sourcesFor(state, question.sourceIds).map(item => <button key={item.id} onClick={() => actions.openSource(item)} aria-label={item.caption}><Thumb project={state.projectId} source={item} /></button>)}</div>
         <button className="btn" onClick={actions.openRecollection}><AudioLines size={16} /> Add your account</button></section>}
     </div>}
-    <Timeline state={state} event={event} actions={actions} />
+
   </div>;
 }

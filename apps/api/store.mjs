@@ -17,6 +17,7 @@ export function createStore(dir) {
     CREATE TABLE IF NOT EXISTS accounts (
       actor TEXT PRIMARY KEY, email TEXT UNIQUE NOT NULL, salt BLOB NOT NULL, password_hash BLOB NOT NULL
     );
+    CREATE TABLE IF NOT EXISTS google_accounts (subject TEXT PRIMARY KEY, actor TEXT UNIQUE NOT NULL);
     CREATE TABLE IF NOT EXISTS projects (
       id TEXT PRIMARY KEY, actor TEXT NOT NULL, title TEXT NOT NULL, state TEXT NOT NULL
     );
@@ -79,6 +80,21 @@ export function createStore(dir) {
         requireCondition(!store.credentials(email), 409, 'EMAIL_UNAVAILABLE', 'This email is already registered. Sign in to continue.');
         const actor = current?.actor ?? uid();
         db.prepare('INSERT INTO accounts (actor, email, salt, password_hash) VALUES (?, ?, ?, ?)').run(actor, email, salt, hash);
+        if (!current) store.create(actor, 'The Dolomites', true);
+        return { actor };
+      });
+    },
+    googleSignIn(token, subject, email) {
+      return rotateBrowser(token, current => {
+        requireCondition(!store.account(current?.actor), 409, 'ALREADY_SIGNED_IN', 'Already signed in.');
+        const known = db.prepare('SELECT actor FROM google_accounts WHERE subject = ?').get(subject);
+        if (known) return { actor: known.actor, guestActor: current?.actor ?? null };
+        requireCondition(!store.credentials(email), 409, 'EMAIL_UNAVAILABLE', 'Sign in with your existing password.');
+        const actor = current?.actor ?? uid();
+        // Independent random bytes cannot be used as a login password.
+        db.prepare('INSERT INTO accounts (actor,email,salt,password_hash) VALUES (?,?,?,?)')
+          .run(actor, email, randomBytes(16), randomBytes(64));
+        db.prepare('INSERT INTO google_accounts (subject,actor) VALUES (?,?)').run(subject, actor);
         if (!current) store.create(actor, 'The Dolomites', true);
         return { actor };
       });
@@ -175,6 +191,10 @@ export function createStore(dir) {
     all() {
       return db.prepare('SELECT id, actor, state FROM projects ORDER BY rowid').all()
         .map(row => ({ id: row.id, actor: row.actor, state: decode(row) }));
+    },
+    notifyGallery(actor, id, navigation) {
+      store.read(actor, id);
+      return updates.emit(id, { kind: 'gallery.navigate', projectId: id, data: navigation });
     },
     subscribe(id, callback) {
       updates.on(id, callback);

@@ -1,3 +1,4 @@
+import { registerGoogleAccount } from './google-account.mjs';
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import { promisify } from 'node:util';
 import { requireCondition as check } from '../../packages/runtime/memory.mjs';
@@ -55,6 +56,7 @@ export function registerAccountRoutes(app, store) {
     }
   };
   const options = { preHandler: browserOnly, bodyLimit: 4096 };
+  registerGoogleAccount(app, store, { options, browserToken, setBrowserCookie, limitAttempts });
   const result = account => ({ ok: true, data: { account } });
 
   app.get('/v1/auth/session', options, async req => result(store.account(store.browser(browserToken(req))?.actor)));

@@ -3,7 +3,7 @@ import type { ComponentType } from 'react';
 import { AccountControl } from './account';
 
 const accountRoot = createRoot(document.getElementById('landing-account')!);
-accountRoot.render(<AccountControl autoRegisterAfterMs={5000} onSessionChange={(_account, action) => {
+accountRoot.render(<AccountControl avatarSrc="/landing/icons/koala.webp" autoRegisterAfterMs={5000} onSessionChange={(_account, action) => {
   localStorage.setItem('everwhere-auth-change', crypto.randomUUID());
   location.assign(action === 'logout' ? '/' : '/app?tour=0');
 }} />);
@@ -23,11 +23,12 @@ void import('./workspace').then(({ WorkspaceApp }) => {
   if (!covered) focusWorkspace();
 }).catch(() => {
   preloadFailed = true;
-  if (!covered) location.replace('/app?tour=0');
+  if (!covered) location.replace('/app?tour=1');
 });
 
 function focusWorkspace() {
   requestAnimationFrame(() => {
+    if (document.querySelector('.ever-tour-card')) return;
     const target = host.querySelector<HTMLElement>('#experience') ?? host;
     target.focus({ preventScroll: true });
   });
@@ -38,7 +39,7 @@ window.addEventListener('everwhere:enter-workspace', event => {
   event.preventDefault();
   if (!covered) return;
   covered = false;
-  history.pushState(null, '', '/app?tour=0');
+  history.pushState(null, '', '/app?tour=1');
   document.querySelector('base')?.remove();
   document.title = 'Everwhere · Workspace';
   layer.hidden = true;

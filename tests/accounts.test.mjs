@@ -98,3 +98,29 @@ test('invalid credentials and concurrent duplicate registrations leave the exist
   await request('/auth/logout', { body: {}, cookie: cookieFrom(registered), headers: { authorization: 'Bearer unrelated' }, status: 403 });
   assert.deepEqual((await request('/auth/session', { cookie: cookieFrom(registered) })).json().data.account, { email: credentials.email });
 });
+
+test('Google callback requires matching state and a verified subject, then rotates the guest session', async t => {
+  t.mock.method(globalThis, 'fetch', async url => Response.json(url.endsWith('/token')
+    ? { access_token: 'fixture-access-token' }
+    : { sub: 'fixture-google-subject', email: credentials.email, email_verified: true }));
+  const before = [process.env.GOOGLE_CLIENT_ID, process.env.GOOGLE_CLIENT_SECRET];
+  process.env.GOOGLE_CLIENT_ID = 'fixture-client';
+  process.env.GOOGLE_CLIENT_SECRET = 'fixture-secret';
+  t.after(() => ['GOOGLE_CLIENT_ID', 'GOOGLE_CLIENT_SECRET'].forEach((key, index) => {
+    if (before[index] === undefined) delete process.env[key];
+    else process.env[key] = before[index];
+  }));
+  const { request } = await fixture(t);
+  const guest = cookieFrom(await request('/bootstrap'));
+  const start = await request('/auth/google/start', { body: {}, cookie: guest });
+  const url = new URL(start.json().data.url);
+  assert.equal(url.searchParams.get('code_challenge_method'), 'S256');
+  const cookie = guest + '; ' + cookieFrom(start);
+  const bad = await request('/auth/google/callback?code=fixture&state=wrong', { cookie, status: 302 });
+  assert.match(bad.headers.location, /cancelled/);
+  const done = await request('/auth/google/callback?code=fixture&state=' + url.searchParams.get('state'), { cookie, status: 302 });
+  assert.equal(done.headers.location, '/app?tour=0');
+  const signedIn = done.headers['set-cookie'].find(value => value.startsWith('ew_session=')).split(';')[0];
+  assert.notEqual(signedIn, guest);
+  assert.equal((await request('/auth/session', { cookie: signedIn })).json().data.account.email, credentials.email);
+});

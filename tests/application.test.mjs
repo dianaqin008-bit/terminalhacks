@@ -222,7 +222,7 @@ test('MCP stdio uses the real API, applies a correction and recollection, and pu
   try {
     await client.connect(transport);
     const tools = await client.listTools();
-    assert.equal(tools.tools.length, 16);
+    assert.equal(tools.tools.length, 18);
     assert.deepEqual(manifest.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })),
       tools.tools.map(({ name, description, inputSchema }) => ({ name, description, inputSchema })));
     async function voice(name, args = {}, expectsError = false) {
@@ -254,11 +254,24 @@ test('MCP stdio uses the real API, applies a correction and recollection, and pu
     assert.equal((await snap()).session.anchorNavigationId, null);
     await voice('switch_view', { view: 'explore' });
     assert.ok((await request(p + '/pairing')).lastSeen > 0);
+    assert.equal((await voice('navigate_gallery', { action: 'open', position: 1 }, true)).code, 'VIEWER_OFFLINE');
     const sse = await fetch(root + p + '/events', { headers: { Cookie: cookie }, signal: stream.signal });
     assert.equal(sse.status, 200);
     const reader = sse.body.getReader();
     const initial = new TextDecoder().decode((await reader.read()).value);
     assert.match(initial, /resync.required/);
+    const beforeNavigation = await snap();
+    const openTile = { action: 'open', title: 'NBA game', section: 'watch' };
+    for (const data of [openTile, { action: 'next' }, { action: 'previous' }, { action: 'close' }, { action: 'camera_roll' }, { action: 'open', position: 2 }]) {
+      await voice('navigate_gallery', data);
+      const chunk = new TextDecoder().decode((await reader.read()).value);
+      const message = JSON.parse(chunk.split('data: ')[1].trim());
+      assert.deepEqual(message, { kind: 'gallery.navigate', projectId: demo.id, data });
+    }
+    for (const invalid of [{action:'delete'}, {action:'open'}, {action:'open', title:'  '}, {action:'open', title:'X',position:1}, {action:'next',section:'create'}]) {
+      await request(p + '/voice/navigate_gallery', invalid, { headers: { Authorization: 'Bearer ' + token }, status: 400 });
+    }
+    assert.deepEqual(await snap(), beforeNavigation);
     const edit = (await voice('preview_correction', { eventId: 'e-lake', patch: { placeLabel: 'New harbor context' }, expectedRevision: 0 })).data;
     const timing = performance.now();
     await voice('confirm_change', { requestId: randomUUID(), previewToken: edit.previewToken, expectedRevision: 0 });
@@ -270,6 +283,17 @@ test('MCP stdio uses the real API, applies a correction and recollection, and pu
     assert.equal((await snap()).session.lens, 'originals');
     assert.equal((await snap()).recollections.length, 1);
     assert.equal((await snap()).events[0].placeLabel, 'New harbor context');
+    const beforeCreate = await snap();
+    const creation = { title: 'First demo on stage', expectedRevision: beforeCreate.revision, requestId: randomUUID() };
+    const created = (await voice('create_memory', creation)).data;
+    assert.equal(created.title, creation.title);
+    assert.deepEqual((await voice('create_memory', creation)).data, created);
+    assert.equal((await voice('create_memory', { ...creation, title: 'Other memory' }, true)).code, 'REQUEST_ID_REUSED');
+    assert.equal((await voice('create_memory', { ...creation, requestId: randomUUID() }, true)).code, 'REVISION_CONFLICT');
+    const afterCreate = await snap();
+    assert.equal(afterCreate.events.length, beforeCreate.events.length + 1);
+    assert.equal(afterCreate.revision, beforeCreate.revision + 1);
+    assert.equal(afterCreate.session.eventId, created.id);
     t.diagnostic('First local MCP confirmation, SSE and follow-on assertions: ' + Math.round(performance.now() - timing) + ' ms');
     await request(p + '/pairing', undefined, { method: 'DELETE' });
     assert.deepEqual(await request(p + '/pairing'), { active: false, expires: null, lastSeen: null });

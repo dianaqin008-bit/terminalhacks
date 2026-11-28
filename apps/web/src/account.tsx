@@ -10,19 +10,28 @@ export type AccountAction = 'login' | 'register' | 'logout';
 
 type AccountResponse = { account: Account | null };
 type AccountControlProps = {
+  avatarSrc?: string;
+  onVoiceSetup?: () => void;
+  onTour?: () => void;
   initialMode?: AccountMode;
   autoRegisterAfterMs?: number;
   onSessionChange: (account: Account | null, action: AccountAction) => void;
 };
 
-export function AccountControl({ initialMode, autoRegisterAfterMs, onSessionChange }: AccountControlProps) {
+export function AccountControl({ avatarSrc, onTour, onVoiceSetup, initialMode, autoRegisterAfterMs, onSessionChange }: AccountControlProps) {
   const [account, setAccount] = useState<Account | null>(null);
   const [mode, setMode] = useState<AccountMode | null>(initialMode ?? null);
   const [loading, setLoading] = useState(true);
   const [sessionError, setSessionError] = useState(false);
   const [retry, setRetry] = useState(0);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState('');
+  const [error, setError] = useState(() => {
+    const reason = new URLSearchParams(location.search).get('google');
+    if (reason === 'email') return 'This email already has an Everwhere password. Use it to sign in.';
+    if (reason === 'failed') return 'Google sign-in could not be completed. Please try again.';
+    if (reason === 'cancelled') return 'Google sign-in was cancelled or expired.';
+    return '';
+  });
   const [email, setEmail] = useState('');
   const [showPassword, setShowPassword] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -110,6 +119,18 @@ export function AccountControl({ initialMode, autoRegisterAfterMs, onSessionChan
     setError('');
   }
 
+  async function continueWithGoogle() {
+    setBusy(true);
+    setError('');
+    try {
+      const { url } = await api<{ url: string }>('/auth/google/start', {});
+      location.assign(url);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : 'Google sign-in is unavailable.');
+      setBusy(false);
+    }
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
@@ -133,7 +154,7 @@ export function AccountControl({ initialMode, autoRegisterAfterMs, onSessionChan
   return <div className="account-control">
     <button ref={trigger} type="button" className="account-trigger" aria-haspopup="dialog" aria-label={triggerLabel} title={triggerLabel}
       onClick={event => chooseMode(account ? 'manage' : 'login', event.currentTarget)}>
-      <UserRound aria-hidden="true" size={19} />
+      {avatarSrc ? <img src={avatarSrc} alt="" width={44} height={44} /> : <UserRound aria-hidden="true" size={21} strokeWidth={1.8} />}
     </button>
     {open && createPortal(<dialog ref={dialog} className="account-dialog" aria-labelledby={titleId}
       onKeyDown={event => event.stopPropagation()} onKeyUp={event => event.stopPropagation()}
@@ -153,6 +174,11 @@ export function AccountControl({ initialMode, autoRegisterAfterMs, onSessionChan
             <button className="account-submit" type="button" onClick={() => setRetry(value => value + 1)}>Try again</button></div>
           : <form className="account-fields" onSubmit={submit}>
             {account ? <div className="account-details"><span>Email address</span><strong>{account.email}</strong></div> : <>
+              <button type="button" className="account-google" disabled={busy} onClick={continueWithGoogle}>
+                <img src="/landing/icons/google-g.png" width="18" height="18" alt="" />
+                Continue with Google
+              </button>
+              <div className="account-divider">or</div>
               <label htmlFor={titleId + '-email'}>Email address</label>
               <input ref={emailField} id={titleId + '-email'} type="email" name="email" required maxLength={254} autoComplete="username"
                 autoCapitalize="none" spellCheck={false} value={email} onChange={event => setEmail(event.target.value)} />
@@ -176,6 +202,8 @@ export function AccountControl({ initialMode, autoRegisterAfterMs, onSessionChan
               <button type="button" disabled={busy} onClick={() => chooseMode(register ? 'login' : 'register')}>{register ? 'Sign in' : 'Register'}</button>
             </div>}
           </form>}
+        {onVoiceSetup && <button type="button" className="text-button" onClick={() => { dismiss(); onVoiceSetup(); }}>Connect VoiceOS</button>}
+        {onTour && <button type="button" className="text-button" onClick={()=>{dismiss();onTour();}}>Quick tour</button>}
       </div>
     </dialog>, document.body)}
   </div>;

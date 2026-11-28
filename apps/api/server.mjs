@@ -15,7 +15,7 @@ import { createSceneWorker, queueScene, sceneInputHash } from './scene-jobs.mjs'
 import { visionReady } from './scene-plan.mjs';
 import { integrationManifest } from '../mcp/manifest.mjs';
 import {
-  assertCapture, capturePreview, cleanMedia, commitCommand, createEvent, createFilmWorker, gapQuestion, getSnapshot,
+  assertCapture, capturePreview, cleanMedia, commitCommand, createEvent, createNamedMemory, createFilmWorker, gapQuestion, getSnapshot,
   inbox, observe, previewCommand, previewFilm, queueFilm, resolveEvent, revokeCapture, startCapture, updateSession
 } from './service.mjs';
 import { ingest, removeMedia } from '../../packages/media/local.mjs';
@@ -394,6 +394,12 @@ export async function createApp({ dataDir = resolve(process.env.EVERWHERE_DATA |
       case 'retrieve_media': return read(req, state => rank(state, input.query, input.eventId));
       case 'select_event': return update(req, 'session.changed', state => updateSession(state, { eventId: resolveEvent(state, input.query).id }));
       case 'navigate_anchor': return update(req, 'session.changed', state => updateSession(state, { anchorId: input.anchorId, view: 'explore' }));
+      case 'create_memory': return update(req, 'revision.committed', state => createNamedMemory(state, input));
+      case 'navigate_gallery': {
+        const { actor, project } = scope(req);
+        check(store.notifyGallery(actor, project, input), 409, 'VIEWER_OFFLINE', 'Open this project in Everwhere to navigate the gallery.');
+        return { ok: true, data: { title: 'Navigation sent to Everwhere.' } };
+      }
       case 'switch_view': return update(req, 'session.changed', state => updateSession(state, { view: input.view }));
       case 'set_lens': {
         check(input.mode !== 'dream', 400, 'LENS_UNAVAILABLE', 'Dream mode is unavailable.');

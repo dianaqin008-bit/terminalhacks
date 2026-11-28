@@ -1,43 +1,138 @@
-import { useState } from 'react';
-import { ArrowLeft, ArrowRight, AudioLines, Camera, Check, Compass } from 'lucide-react';
-import { VoiceShortcut } from './voice';
-import { AsciiImage } from './ascii';
+import { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { View } from './model';
+import './tour.css';
 
-const steps = [
-  { title: 'Keep the moment.', text: 'Start a private project, then use Capture to add selected photos, clips, or a voice note.', icon: Camera, image: 'lake', caption: 'Photos · clips · voice notes' },
-  { title: 'Give it a place.', text: 'Create a memory with a title, place, and date. In the capture inbox, choose the memory, preview the link, and confirm it.', icon: Check, image: 'desert', caption: 'Capture → review → confirm' },
-  { title: 'Come back to it.', text: 'In Explore, choose Step inside this photo. Add remembered details, connect Higgsfield, and generate a scene. Review the reconstruction, then enter and walk with WASD. Create also holds your photo albums, and Watch holds your films.', icon: Compass, image: 'ocean', caption: 'Your memories, connected' },
-  { title: 'Your memories, by voice.', text: 'Open the VoiceOS app from Applications on your Mac. Go to Apps → Custom → Everwhere to check your connection.', icon: AudioLines, image: 'stars', caption: '“What memory is open in Everwhere?”' }
+type Stop = {
+  title: string;
+  text: string;
+  target: string;
+  label: string;
+  view?: View;
+  viewer?: boolean;
+  demoOnly?: boolean;
+  action?: 'camera' | 'setup';
+};
+
+const stops: Stop[] = [
+  { title: 'Start with your voice', text: 'Click Speak to start to use the browser microphone. If VoiceOS is already paired, use your Agent Mode shortcut. Try “Create a memory called Sunday morning.”', target: '.voice-caption', label: 'Speak to start', view: 'explore' },
+  { title: 'Bring in your photos', text: 'Open Camera roll here or say “Open my camera roll” from Home. Use it to choose photos. If your browser offers folder access, connect a folder once to use its latest three photos. Review the photos before adding them to a memory.', target: '', label: 'Open Camera roll', action: 'camera', view: 'explore' },
+  { title: 'Open your library', text: 'Click My Memories to see your own memories. While listening, you can also say “Open My Memories.”', target: 'nav:My Memories', label: 'My Memories' },
+  { title: 'Build another memory', text: 'Click the plus tile at the end of the grid. It takes you back to Home, where you can name the memory by voice.', target: '.new-tile', label: 'New memory', view: 'remember' },
+  { title: 'Browse with friends', text: 'Click Shared Memories. Each card shows who contributed to that moment.', target: 'nav:Shared Memories', label: 'Shared Memories' },
+  { title: 'See the game from another seat', text: 'Click the Raptors memory at the start of the grid. You can also say “Open the NBA game.”', target: '.memory-grid .memory-tile:first-child', label: 'the Raptors memory', view: 'watch', demoOnly: true },
+  { title: 'Switch perspectives', text: 'Click another thumbnail below the photo, or say “Next perspective.” To leave the viewer, say “Close memory.”', target: '.gallery-strip button[aria-pressed="false"]', label: 'a perspective thumbnail', view: 'watch', viewer: true, demoOnly: true },
+  { title: 'Explore Community', text: 'Click Community to see the public collection. The wedding is the first memory. Say “Open the wedding” to see it from a guest’s seat.', target: 'nav:Community', label: 'Community' },
+  { title: 'Connect VoiceOS on your Mac', text: 'Open VoiceOS setup here. Under “Pair this project,” click Create pairing token and copy the three fields into Everwhere’s configuration in VoiceOS. Use your Agent Mode shortcut to ask “What memory is open?”', target: '', label: 'Open VoiceOS setup', action: 'setup', view: 'explore' }
 ];
 
-export function Tutorial({ finish, create, connectVoice, canConnectVoice }: {
-  finish: () => void; create: () => void; connectVoice: () => void; canConnectVoice: boolean;
-}) {
-  const [step, setStep] = useState(0);
-  const current = steps[step];
-  const Icon = current.icon;
-  return <div className="tutorial">
-    <div className="tutorial-image">
-      <AsciiImage key={current.image} src={'/landing/photos/' + current.image + '.webp'} />
-      <img src={'/landing/photos/' + current.image + '.webp'} alt="" />
-      <span><Icon size={18} />{current.caption}</span>
-    </div>
-    <div className="tutorial-copy" aria-live="polite" aria-atomic="true">
-      <p className="tutorial-step">A quick introduction · <span className="tutorial-count">[{steps.map((item, index) => index <= step ? '#' : '.').join('')}] {step + 1}/{steps.length}</span></p>
-      <h3>{current.title}</h3><p>{current.text}</p>
-    </div>
-    {step === 0 && <button className="text-button tutorial-create" onClick={create}>Create a private project <ArrowRight size={15} /></button>}
-    {step === steps.length - 1 && <div className="tutorial-voice">
-      <p>To describe a scene, focus its memory-description field, hold <kbd>Fn</kbd>, speak, then release. VoiceOS inserts the words for you to review. Set Fn to dictation in VoiceOS Settings.</p>
-      <VoiceShortcut />
-      <p>{canConnectVoice ? <>Choose <strong>Set up VoiceOS</strong> below to pair this project.</> : <>Create a project first, then open <strong>VoiceOS</strong> to pair it.</>} You can reopen setup from the <strong>VoiceOS</strong> button in Everwhere’s menu bar.</p>
-    </div>}
-    <div className="tutorial-progress" aria-label="Tutorial steps">{steps.map((item, index) =>
-      <button key={item.title} onClick={() => setStep(index)} aria-label={'Step ' + (index + 1) + ', ' + item.title} aria-current={index === step ? 'step' : undefined} />)}</div>
-    <div className="tutorial-actions">
-      <button className="text-button" onClick={step ? () => setStep(step - 1) : finish}>{step ? <><ArrowLeft size={15} /> Back</> : 'Skip tour'}</button>
-      {step < steps.length - 1 ? <button className="btn primary" onClick={() => setStep(step + 1)}>Continue <ArrowRight size={16} /></button> :
-        <div className="button-row"><button className="btn" onClick={finish}>Open workspace</button><button className="btn primary" onClick={canConnectVoice ? connectVoice : create}>{canConnectVoice ? 'Set up VoiceOS' : 'Create a project'} <ArrowRight size={16} /></button></div>}
-    </div>
+interface Props {
+  finish: () => void;
+  openCamera: () => void;
+  openSetup: () => void;
+  screen: View;
+  navigate: (view: View) => void;
+  dismissDialog: () => void;
+  dialogKind?: string;
+  demo: boolean;
+}
+
+function locate(selector: string): HTMLElement | null {
+  if (selector.startsWith('nav:')) {
+    const name = selector.slice(4);
+    return Array.from(document.querySelectorAll<HTMLButtonElement>('.memory-space .menu button')).find(button => button.textContent?.trim() === name) ?? null;
+  }
+  return document.querySelector<HTMLElement>('.memory-space ' + selector);
+}
+
+export function Tutorial({ finish, openCamera, openSetup, screen, navigate, dismissDialog, dialogKind, demo }: Props) {
+  const steps = stops.filter(step => !step.demoOnly || demo);
+  const [index, setIndex] = useState(0);
+  const [showing, setShowing] = useState(false);
+  const [tried, setTried] = useState(false);
+  const [dockTop, setDockTop] = useState(false);
+  const [dialogHost, setDialogHost] = useState<HTMLElement | null>(null);
+  const guide = useRef<HTMLElement>(null);
+  const step = steps[Math.min(index, steps.length - 1)];
+  const last = index >= steps.length - 1;
+  const latest = useRef({finish, navigate, dismissDialog});
+  latest.current = {finish, navigate, dismissDialog};
+
+  useEffect(() => {
+    // Native dialogs are in the browser's top layer. Keep the guide reachable there too.
+    const sync = () => setDialogHost(document.querySelector<HTMLElement>('.memory-space dialog[open]'));
+    const observer = new MutationObserver(sync);
+    observer.observe(document.body, {subtree:true, childList:true, attributes:true, attributeFilter:['open']});
+    sync();
+    return () => observer.disconnect();
+  }, []);
+
+  useEffect(() => {
+    if (showing) return;
+    // Prepare only the screen or read-only viewer needed to demonstrate this step.
+    if (!step.viewer && dialogKind) { latest.current.dismissDialog(); return; }
+    if (step.view && screen !== step.view) { latest.current.navigate(step.view); return; }
+    if (step.viewer && dialogKind !== 'gallery') {
+      locate('.memory-grid .memory-tile:first-child')?.click();
+    }
+  }, [step, screen, dialogKind, showing]);
+
+  useEffect(() => {
+    if (!showing) {guide.current?.focus({preventScroll:true});return;}
+    if (tried) return;
+    let target: HTMLElement | null = null;
+    function refreshTarget() {
+      const found = locate(step.target);
+      if (!found || target === found) return;
+      target?.removeAttribute('data-tour-highlight');
+      target = found;
+      target.setAttribute('data-tour-highlight','true');
+      target.scrollIntoView({block:'nearest', inline:'nearest', behavior:'instant'});
+      target.focus({preventScroll:true});
+      const rect = target.getBoundingClientRect();
+      setDockTop(rect.bottom > window.innerHeight * .68);
+    }
+    function inspectClick(e: MouseEvent) {
+      if (target && e.target instanceof Node && target.contains(e.target)) setTried(true);
+    }
+    const observer = new MutationObserver(refreshTarget);
+    observer.observe(document.body, {childList:true,subtree:true});
+    document.addEventListener('click', inspectClick, true);
+    refreshTarget();
+    return () => {observer.disconnect();document.removeEventListener('click',inspectClick,true);target?.removeAttribute('data-tour-highlight');};
+  }, [step, showing, tried, dialogHost]);
+
+  useEffect(() => {
+    const escape = (event: KeyboardEvent) => {
+      if(event.key === 'Escape') {
+        event.preventDefault(); event.stopImmediatePropagation(); latest.current.finish();
+      }
+    };
+    window.addEventListener('keydown',escape,true);
+    return () => window.removeEventListener('keydown',escape,true);
+  }, []);
+
+  function move(to: number) { setShowing(false); setTried(false); setIndex(to); }
+  function advance() { if(last)finish(); else move(index+1); }
+
+  const panel = <div className={'ever-tour-layer ' + (showing ? 'is-guiding' + (dockTop ? ' is-top':'') : '')}>
+    <section ref={guide} tabIndex={-1} className="ever-tour-card" role={showing?'region':'dialog'} aria-modal={showing?undefined:true} aria-labelledby="ever-tour-title" onKeyDown={event=>{
+      if(showing || event.key!=='Tab')return;
+      const controls=event.currentTarget.querySelectorAll<HTMLButtonElement>('button');
+      const first=controls[0], last=controls[controls.length-1];
+      if(event.shiftKey && (document.activeElement===first || document.activeElement===guide.current)) {event.preventDefault();last?.focus();}
+      else if(!event.shiftKey && document.activeElement===last) {event.preventDefault();first?.focus();}
+    }}>
+      <header><span>Quick tour · {index + 1} of {steps.length}</span><button className="ever-tour-exit" onClick={finish} aria-label="Close quick tour">×</button></header>
+      <h2 id="ever-tour-title" aria-live="polite">{showing && !tried ? 'Click '+step.label : step.title}</h2>
+      {!showing && <p>{step.text}</p>}
+      <footer>
+        {!showing && index>0 && <button onClick={()=>move(index-1)}>Back</button>}
+        {showing && !tried && <button onClick={()=>setShowing(false)}>Instructions</button>}
+        {!showing && <button className="ever-tour-action" onClick={()=>{ if(step.action){finish(); if(step.action==='camera')openCamera();else openSetup();}else setShowing(true); }}>{step.action ? step.label : 'Show me'}</button>}
+        <button className={showing && tried ? 'ever-tour-action' : ''} onClick={advance}>{last?'Finish tour':showing && tried?'Continue tour':'Next'}</button>
+      </footer>
+    </section>
   </div>;
+  return createPortal(panel, dialogHost ?? document.body);
 }

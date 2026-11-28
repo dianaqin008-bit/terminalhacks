@@ -94,3 +94,7 @@
 .account-switch button { min-height: 44px; border: 0; padding: 0 4px; background: transparent; color: var(--text); text-decoration: underline; text-underline-offset: 3px; }
 .account-details { display: grid; gap: 4px; }
 .account-details strong { overflow-wrap: anywhere; font-size: 1rem; font-weight: 500; }
+
+.account-google { display: inline-flex; align-items: center; justify-content: center; gap: 10px; min-height: 44px; border: 1px solid var(--line-strong); border-radius: 6px; color: var(--text); background: var(--surface-raised); font-weight: 600; }
+.account-divider { display: flex; align-items: center; gap: 12px; color: var(--text-muted); margin: 7px 0; font-size: .8rem; }
+.account-divider::before, .account-divider::after { content: ""; flex: 1; height: 1px; background: var(--line-strong); }
